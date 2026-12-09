@@ -10,6 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     env:
       API_KEY: ci-test-key   # only for this throwaway CI run, never a real secret
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: telemetry
+          POSTGRES_PASSWORD: ci-test-password   # throwaway CI database only
+          POSTGRES_DB: telemetry
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U telemetry -d telemetry"
+          --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -19,6 +31,15 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Migration round-trip on real PostgreSQL
+        # The unit tests use SQLite; this step checks the same migrations on PostgreSQL 16.
+        env:
+          DATABASE_URL: postgresql+psycopg://telemetry:ci-test-password@localhost:5432/telemetry
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          alembic check
       - name: Check shell scripts
         run: |
           bash -n scripts/*.sh
@@ -82,6 +103,16 @@ jobs:
       packages: write   # lets GITHUB_TOKEN push to ghcr.io; no personal token needed
     steps:
       - uses: actions/checkout@v5
+      - name: Build amd64 image for scanning
+        run: |
+          docker build --build-arg APP_VERSION="sha-${GITHUB_SHA::7}" -t scan-target:local .
+      - name: Scan image for critical CVEs with fixes available
+        # Pinned Trivy version. The release stops here if a fixable CRITICAL CVE is found,
+        # so a vulnerable image is never pushed to GHCR.
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            scan-target:local
       - name: Set up QEMU for arm64 builds
         run: docker run --privileged --rm tonistiigi/binfmt --install arm64
       - name: Build and push multi-platform image
@@ -95,6 +126,30 @@ jobs:
           docker buildx create --name multi --use
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
+            --build-arg APP_VERSION="$tag" \
             -t "$image:latest" -t "$image:$tag" \
             --push .
           echo "Published $image:latest and $image:$tag for linux/amd64 and linux/arm64"
+
+  deploy:
+    name: Deploy on the local runner
+    # Runs on a self-hosted runner installed on the deploy machine. The runner connects
+    # OUT to GitHub, so the machine needs no public IP and no open SSH port.
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    concurrency: production-deploy   # never two deploys at once
+    steps:
+      - uses: actions/checkout@v5
+      - name: Copy compose file and scripts to the deploy directory
+        # The deploy directory keeps its own .env, which is never stored in the repository.
+        run: |
+          mkdir -p "$HOME/telemetry-deploy/scripts"
+          cp compose.prod.yml "$HOME/telemetry-deploy/"
+          cp scripts/*.sh "$HOME/telemetry-deploy/scripts/"
+      - name: Deploy (rolls back automatically on failure)
+        run: |
+          tag="sha-${GITHUB_SHA::7}"
+          cd "$HOME/telemetry-deploy"
+          scripts/deploy.sh "$tag"

@@ -85,15 +85,20 @@ def create_app(database_url: str | None = None, api_key: str | None = None) -> F
 
     @app.get("/health", tags=["ops"])
     def health(db: DbSession) -> JSONResponse:
-        """Liveness and readiness in one check: the service answers and the database responds."""
+        """Liveness and readiness in one check. Also returns the image version, so a deploy
+        script can confirm that the NEW container is the one answering."""
+        version = os.getenv("APP_VERSION", "dev")
         try:
             db.execute(text("SELECT 1"))
         except SQLAlchemyError:
             return JSONResponse(
                 status_code=503,
-                content={"status": "unavailable", "database": "down"},
+                content={"status": "unavailable", "database": "down", "version": version},
             )
-        return JSONResponse(status_code=200, content={"status": "ok", "database": "up"})
+        return JSONResponse(
+            status_code=200,
+            content={"status": "ok", "database": "up", "version": version},
+        )
 
     @app.post(
         "/telemetry",

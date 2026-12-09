@@ -19,7 +19,7 @@ VALID = {
 def test_health_reports_ok_when_database_is_up(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "database": "up"}
+    assert r.json() == {"status": "ok", "database": "up", "version": "dev"}
 
 
 def test_health_returns_503_when_database_is_unreachable():
@@ -28,7 +28,7 @@ def test_health_returns_503_when_database_is_unreachable():
     app = create_app("postgresql+psycopg://nobody:wrong@127.0.0.1:1/none", api_key="test-key")
     r = TestClient(app).get("/health")
     assert r.status_code == 503
-    assert r.json() == {"status": "unavailable", "database": "down"}
+    assert r.json() == {"status": "unavailable", "database": "down", "version": "dev"}
 
 
 # ---------- create ----------
@@ -122,3 +122,9 @@ def test_list_on_empty_database_returns_empty_list(client):
 def test_limit_outside_allowed_range_is_rejected(client, limit):
     assert client.get("/telemetry", params={"limit": limit}).status_code == 422
 
+
+
+def test_health_reports_image_version(client, monkeypatch):
+    # The deploy script compares this value with the tag it just started.
+    monkeypatch.setenv("APP_VERSION", "sha-1234567")
+    assert client.get("/health").json()["version"] == "sha-1234567"
