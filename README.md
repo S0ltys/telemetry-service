@@ -107,7 +107,7 @@ pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
 - **Повноцінні облікові записи користувачів** (JWT, паролі). Тут потрібен ключ пристрою, а не вхід людини.
 - **MQTT.** Реальні роботи часто шлють дані через MQTT, тут лише HTTP.
 - **Моніторинг** (Prometheus, Grafana), **Kubernetes/Helm**, **staging і production** з ручним підтвердженням.
-- **Автоматичний відкат.** Відкат образу можливий вручну через тег `sha-...`. Відкат схеми через `alembic downgrade`.
+- **Автоматичний відкат.** Відкат образу можливий вручну через `scripts/rollback.sh`. Відкат схеми через `alembic downgrade`.
 - **Секрети.** Пароль PostgreSQL у `docker-compose.yml` лише для локальної розробки. Ключ API передається змінною середовища, у репозиторії його немає.
 
 ## Статус перевірки
@@ -121,3 +121,10 @@ pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
 | API на PostgreSQL | `docker compose` + симулятор + `psql` | 5 записів, `count = 5` (попередня версія) |
 | Готовність сервісу | `docker compose up -d` без очікування | Перший запит отримав `Connection reset`. Виправлено через `--wait`. |
 | CI на GitHub | Actions | Перевіряється після публікації гілки |
+
+## Продакшн-запуск, резервні копії і rollback
+
+- `compose.prod.yml` запускає опублікований образ з GHCR (`IMAGE_TAG` вибирає версію), порт бази не публікується.
+- `scripts/backup.sh` робить дамп PostgreSQL (`pg_dump -Fc`) і перевіряє його, `scripts/restore.sh` відновлює дамп (потрібен `CONFIRM_RESTORE=yes`), `scripts/rollback.sh <тег>` запускає попередню версію образу.
+- Повна інструкція: `docs/deploy.md`.
+- Публікація образу робиться для `linux/amd64` і `linux/arm64`.

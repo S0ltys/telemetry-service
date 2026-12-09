@@ -1,0 +1,2 @@
+# Variables in these commands are expanded inside the db container on purpose.
+disable=SC2016
