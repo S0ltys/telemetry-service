@@ -142,14 +142,11 @@ jobs:
     concurrency: production-deploy   # never two deploys at once
     steps:
       - uses: actions/checkout@v5
-      - name: Copy compose file and scripts to the deploy directory
-        # The deploy directory keeps its own .env, which is never stored in the repository.
-        run: |
-          mkdir -p "$HOME/telemetry-deploy/scripts"
-          cp compose.prod.yml "$HOME/telemetry-deploy/"
-          cp scripts/*.sh "$HOME/telemetry-deploy/scripts/"
       - name: Deploy (rolls back automatically on failure)
+        # /home/s0ltys/telemetry-deploy is a git clone made once on the machine (see docs/deploy.md).
+        # Its .env stays there and is never in the repository.
         run: |
           tag="sha-${GITHUB_SHA::7}"
-          cd "$HOME/telemetry-deploy"
+          cd /home/s0ltys/telemetry-deploy
+          git pull --ff-only
           scripts/deploy.sh "$tag"
