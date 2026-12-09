@@ -1,0 +1,17 @@
+[project]
+name = "robot-telemetry-service"
+version = "1.0.0"
+description = "Telemetry API for a servo robot: FastAPI + PostgreSQL, tested and containerised"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
