@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: telemetry
       POSTGRES_PASSWORD: telemetry   # local development only; use real secrets in any shared environment
@@ -15,14 +16,16 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy   # start the API only after PostgreSQL accepts connections
     environment:
       DATABASE_URL: postgresql+psycopg://telemetry:telemetry@db:5432/telemetry
+      # Required: compose stops with this message if API_KEY is not set in the shell.
+      API_KEY: ${API_KEY:?Set API_KEY before running docker compose, e.g. API_KEY=dev-key}
     ports:
       - "8000:8000"
 
 volumes:
   pgdata:
-

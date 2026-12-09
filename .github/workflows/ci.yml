@@ -8,9 +8,11 @@ jobs:
   test:
     name: Lint and tests
     runs-on: ubuntu-latest
+    env:
+      API_KEY: ci-test-key   # only for this throwaway CI run, never a real secret
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
@@ -19,24 +21,36 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Lint with ruff
         run: ruff check .
-      - name: Run tests
-        run: pytest -v
+      - name: Run tests with coverage (fails below 90%)
+        run: pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
 
   docker:
     name: Build image and smoke-test the stack
     needs: test   # build the image only when lint and tests pass
     runs-on: ubuntu-latest
+    env:
+      API_KEY: ci-test-key
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Lint Dockerfile with hadolint
+        run: docker run --rm -i hadolint/hadolint:latest-debian < Dockerfile
       - name: Build and start API + PostgreSQL
         run: docker compose up -d --build --wait
       - name: Health check
         run: curl -fsS --retry 5 --retry-connrefused --retry-delay 2 http://localhost:8000/health
+      - name: Reject a write without an API key
+        run: |
+          body='{"device_id":"ci","recorded_at":"2026-01-01T00:00:00Z","voltage_v":6,"angles_deg":[1,2,3,4]}'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/telemetry \
+            -H 'Content-Type: application/json' -d "$body")
+          echo "POST without key -> $code"
+          test "$code" = "401"
       - name: Send simulated telemetry
         run: python3 simulator/simulate.py --count 5 --interval 0
       - name: Check that records were stored in PostgreSQL
         run: |
-          count=$(curl -fsS "http://localhost:8000/telemetry?limit=500" | python3 -c "import sys, json; print(len(json.load(sys.stdin)))")
+          count=$(curl -fsS -H "X-API-Key: $API_KEY" "http://localhost:8000/telemetry?limit=500" \
+            | python3 -c "import sys, json; print(len(json.load(sys.stdin)))")
           echo "stored records: $count"
           test "$count" -eq 5
       - name: Show container logs on failure
@@ -45,3 +59,27 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  publish:
+    name: Publish image to GitHub Container Registry
+    # Runs only for pushes to main, after both jobs above have passed.
+    needs: [test, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # lets GITHUB_TOKEN push to ghcr.io; no personal token needed
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and push image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"   # registry names must be lowercase
+          image="ghcr.io/${owner}/telemetry-service"
+          tag="sha-${GITHUB_SHA::7}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image:latest" -t "$image:$tag" .
+          docker push "$image:latest"
+          docker push "$image:$tag"
+          echo "Published $image:latest and $image:$tag"
