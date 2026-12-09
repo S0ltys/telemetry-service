@@ -13,6 +13,8 @@ RUN useradd --create-home --uid 10001 appuser
 COPY --from=builder /install /usr/local
 WORKDIR /home/appuser/app
 COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+COPY --chown=appuser:appuser alembic ./alembic
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \

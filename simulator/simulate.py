@@ -1,13 +1,14 @@
 """Fake 4-servo robot that sends telemetry to the API. Lets you test the service without hardware.
 
 Examples:
-    python simulator/simulate.py
-    python simulator/simulate.py --device arm-07 --count 50 --interval 0.2
+    API_KEY=dev-key python simulator/simulate.py
+    python simulator/simulate.py --api-key dev-key --device arm-07 --count 50 --interval 0.2
 """
 
 import argparse
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -30,11 +31,11 @@ def make_sample(device_id: str, step: int, start: datetime) -> dict:
     }
 
 
-def post_json(endpoint: str, payload: dict) -> int:
+def post_json(endpoint: str, payload: dict, api_key: str) -> int:
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "X-API-Key": api_key},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=5) as response:
@@ -47,7 +48,14 @@ def main() -> int:
     parser.add_argument("--device", default="turtle-01", help="device id (letters, digits, - _)")
     parser.add_argument("--count", type=int, default=10, help="how many records to send")
     parser.add_argument("--interval", type=float, default=0.5, help="seconds between requests")
+    parser.add_argument(
+        "--api-key",
+        default=os.getenv("API_KEY", ""),
+        help="API key sent in X-API-Key (default: the API_KEY environment variable)",
+    )
     args = parser.parse_args()
+    if not args.api_key:
+        parser.error("no API key: pass --api-key or set the API_KEY environment variable")
 
     endpoint = args.url.rstrip("/") + "/telemetry"
     start = datetime.now(UTC)
@@ -56,7 +64,7 @@ def main() -> int:
     for step in range(args.count):
         payload = make_sample(args.device, step, start)
         try:
-            status = post_json(endpoint, payload)
+            status = post_json(endpoint, payload, args.api_key)
             print(f"[{step + 1}/{args.count}] {status} angles={payload['angles_deg']}")
         except urllib.error.HTTPError as error:
             failures += 1

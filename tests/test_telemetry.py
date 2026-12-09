@@ -25,7 +25,7 @@ def test_health_reports_ok_when_database_is_up(client):
 def test_health_returns_503_when_database_is_unreachable():
     # Nothing listens on port 1, so the connection fails. The client is not entered as a
     # context manager, so the lifespan hook (which needs the database) does not run.
-    app = create_app("postgresql+psycopg://nobody:wrong@127.0.0.1:1/none")
+    app = create_app("postgresql+psycopg://nobody:wrong@127.0.0.1:1/none", api_key="test-key")
     r = TestClient(app).get("/health")
     assert r.status_code == 503
     assert r.json() == {"status": "unavailable", "database": "down"}
