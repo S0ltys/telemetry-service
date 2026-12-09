@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: telemetry
+      POSTGRES_PASSWORD: telemetry   # local development only; use real secrets in any shared environment
+      POSTGRES_DB: telemetry
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U telemetry -d telemetry"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy   # start the API only after PostgreSQL accepts connections
+    environment:
+      DATABASE_URL: postgresql+psycopg://telemetry:telemetry@db:5432/telemetry
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
+
